@@ -1,0 +1,11 @@
+ultralytics
+opencv-python-headless
+numpy
+pyyaml
+torch
+pillow
+fastapi
+uvicorn[standard]
+jinja2
+python-multipart
+pymysql

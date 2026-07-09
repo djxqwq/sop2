@@ -1,0 +1,59 @@
+headless: false
+
+recording:
+  enabled: true
+  dir: "recordings/anomalies"
+  mode: "frames"
+  codec: "mp4v"
+  extension: ".mp4"
+  only_fail: true
+
+input:
+  type: file
+  source: ""
+
+scenario:
+  id: "flavor_sop"
+
+model:
+  path: "models/best.pt"
+
+flavor_sop_detect:
+  conf_threshold: 0.7
+
+  open_lid_frames: 8
+  feeding_frames: 8
+  close_lid_frames: 8
+  screen_op_frames: 5
+  screen_op_window_sec: 1.0
+  action_end_frames: 3
+  action_reappear_grace_frames: 5
+  step_timeout_sec: 120
+  operator_lost_grace_frames: 15
+
+  detect_interval_sec: 0.1
+  infer_imgsz: 640
+
+  wash:
+    required_count: 2
+    water_stream_frames: 5
+    water_stream_window_sec: 3.0
+    bucket_inclined_frames: 8
+
+  ui:
+    panel_width: 460
+
+  logging:
+    dir: "logs"
+
+server:
+  host: "0.0.0.0"
+  port: 8001
+  mysql:
+    host: "127.0.0.1"
+    port: 3306
+    user: "sop_app"
+    password: "sop_detection"
+    database: "sop_detection"
+    charset: "utf8mb4"
+    time_zone: "+08:00"

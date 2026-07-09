@@ -1,0 +1,110 @@
+body {
+  margin: 0;
+  background: #f3f7fc;
+  color: #1f2a44;
+}
+
+/* Ant Design Layout overrides */
+.ant-layout {
+  min-height: 100vh;
+}
+
+.ant-layout-sider {
+  background: #ffffff !important;
+  border-right: 1px solid #d6e4f0;
+  box-shadow: 4px 0 16px rgba(22, 119, 255, 0.06);
+}
+
+.ant-menu {
+  background: transparent !important;
+}
+
+.ant-menu-light .ant-menu-item-selected {
+  background: #e8f2ff !important;
+  color: #0f5fd7 !important;
+}
+
+.ant-menu-light .ant-menu-item-selected .anticon {
+  color: #0f5fd7 !important;
+}
+
+.site-content {
+  padding: 24px;
+  max-width: 1400px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.ant-card,
+.ant-table-wrapper .ant-table,
+.ant-descriptions-view {
+  border-color: #d6e4f0 !important;
+}
+
+.ant-card {
+  box-shadow: 0 8px 24px rgba(31, 42, 68, 0.05);
+}
+
+.ant-statistic-title {
+  color: #5f6f89 !important;
+}
+
+.ant-statistic-content {
+  color: #1f2a44 !important;
+}
+
+.ant-table-thead > tr > th {
+  background: #f3f8ff !important;
+  color: #1f2a44 !important;
+}
+
+.ant-table-tbody > tr:hover > td {
+  background: #eef6ff !important;
+}
+
+/* Status dot */
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 6px;
+}
+.status-dot.running { background: #22c55e; }
+.status-dot.stopped { background: #6b7280; }
+.status-dot.error   { background: #ef4444; }
+
+/* StreamLive 实时画面 */
+.stream-live-frame {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  object-fit: contain;
+  background: #000;
+}
+
+.stream-live-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.stream-live-metric-title {
+  font-size: 12px;
+  color: #5f6f89;
+  margin-bottom: 4px;
+}
+
+.stream-live-cycle-id {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2a44;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
