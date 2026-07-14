@@ -10,6 +10,7 @@ import {
   ExclamationCircleOutlined,
   StepBackwardOutlined,
   StepForwardOutlined,
+  EyeOutlined,
 } from '@ant-design/icons';
 import type { UploadProps, TableColumnsType } from 'antd';
 import { useNavigate } from 'react-router-dom';
@@ -247,7 +248,7 @@ function VideoDetect() {
     {
       title: '操作',
       key: 'action',
-      width: 200,
+      width: 280,
       render: (_, record) => (
         <Space wrap>
           {record.stream_status === 'running' ? (
@@ -269,12 +270,21 @@ function VideoDetect() {
               开始检测
             </Button>
           )}
+          {record.stream_id && (
+            <Button
+              size="small"
+              icon={<EyeOutlined />}
+              onClick={() => navigate(`/streams/${record.stream_id}/live`)}
+            >
+              实时监控
+            </Button>
+          )}
           <Button
             size="small"
             icon={<PlayCircleOutlined />}
             onClick={() => handlePlay(record)}
           >
-            播放
+            播放原视频
           </Button>
           <Popconfirm
             title="确定要删除这个视频吗？"

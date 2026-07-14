@@ -149,12 +149,14 @@ async def list_videos(request: Request):
 
 
 @router.post("/upload", response_model=UploadResponse)
-async def upload_video(files: List[UploadFile] = File(...)):
+async def upload_video(request: Request, files: List[UploadFile] = File(...)):
     """上传视频文件（支持多文件）"""
     if not files:
         return UploadResponse(success=False, error="没有选择文件")
 
     uploaded_videos = []
+    db = request.app.state.db
+    
     for file in files:
         if not file.filename:
             continue
@@ -169,10 +171,58 @@ async def upload_video(files: List[UploadFile] = File(...)):
                 shutil.copyfileobj(file.file, f)
         except Exception as e:
             return UploadResponse(success=False, error=f"保存文件失败: {e}")
+        
+        video_path_str = str(filepath)
+        
+        fps = None
+        width = None
+        height = None
+        try:
+            cap = cv2.VideoCapture(video_path_str)
+            if cap.isOpened():
+                raw_fps = cap.get(cv2.CAP_PROP_FPS)
+                raw_w = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+                raw_h = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+                if raw_fps > 0:
+                    fps = raw_fps
+                if raw_w > 0:
+                    width = int(raw_w)
+                if raw_h > 0:
+                    height = int(raw_h)
+                cap.release()
+        except Exception:
+            pass
+        
+        from core.config import DEFAULT_SCENARIO_ID
+        from server.stream_identity import make_stream_id
+        
+        stream_def = {
+            "name": unique_filename,
+            "url": video_path_str,
+            "scenario_id": DEFAULT_SCENARIO_ID,
+            "process_name": "",
+            "algorithm_model": "",
+            "location": "",
+            "enabled": True,
+        }
+        stream_id = make_stream_id(stream_def)
+        
+        db.create_stream_if_not_exists(
+            stream_id=stream_id,
+            name=unique_filename,
+            url=video_path_str,
+            scenario_id=DEFAULT_SCENARIO_ID,
+            enabled=True,
+            fps=fps,
+            width=width,
+            height=height,
+        )
+
         uploaded_videos.append({
             "video_id": filepath.stem,
             "filename": unique_filename,
-            "path": str(filepath),
+            "path": video_path_str,
+            "stream_id": stream_id,
         })
 
     if not uploaded_videos:
@@ -221,7 +271,7 @@ async def play_video(video_id: str):
 
 @router.post("/{video_id}/start-detect")
 async def start_detect(request: Request, video_id: str):
-    """为上传的视频创建 stream 并启动后台检测"""
+    """为上传的视频创建 stream 并启动后台检测（支持重复检测）"""
     file_path = _find_video_path(video_id)
     if not file_path:
         raise HTTPException(status_code=404, detail="视频不存在")
@@ -231,24 +281,22 @@ async def start_detect(request: Request, video_id: str):
 
     db = request.app.state.db
 
+    stream_manager = getattr(request.app.state, "stream_manager", None)
+    if stream_manager is None:
+        raise HTTPException(status_code=503, detail="检测服务未初始化，请检查模型文件是否存在")
+
     # 检查是否已有对应 stream
     existing = _find_stream_for_video(db, video_path_str)
     if existing:
         stream_id = existing["id"]
-        # 如果已经在运行，直接返回
+        # 如果已经在运行，先停止再重新启动
         if existing["status"] == "running":
-            return {
-                "success": True,
-                "stream_id": stream_id,
-                "message": "检测已在运行中",
-                "status": "running",
-            }
+            stream_manager.stop_stream(stream_id)
     else:
         # 创建新的 stream 记录
         from core.config import DEFAULT_SCENARIO_ID
         from server.stream_identity import make_stream_id
 
-        # 探测视频元数据
         fps = None
         width = None
         height = None
@@ -289,11 +337,6 @@ async def start_detect(request: Request, video_id: str):
             width=width,
             height=height,
         )
-
-    # 启动检测
-    stream_manager = getattr(request.app.state, "stream_manager", None)
-    if stream_manager is None:
-        raise HTTPException(status_code=503, detail="检测服务未初始化，请检查模型文件是否存在")
 
     try:
         stream_manager.start_stream(stream_id)

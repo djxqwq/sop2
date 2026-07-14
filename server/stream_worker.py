@@ -205,11 +205,12 @@ class StreamWorker:
 
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()  # set = paused
+        self._reset_event = threading.Event()  # set = reset requested
         self._thread: Optional[threading.Thread] = None
         self._latest_frame_lock = threading.Lock()
         self._latest_frame: Optional[bytes] = None
         self._latest_frame_updated_at = 0.0
-        self._latest_frame_interval_sec = 0.1
+        self._latest_frame_interval_sec = 0.067
         self._live_frame_buffer = LatestFrameBuffer()
         self._shared_state: Optional[SharedDetectionState] = None
         self._live_jpeg_lock = threading.Lock()
@@ -268,6 +269,19 @@ class StreamWorker:
                 # Resume if it wasn't paused before
                 if not was_paused:
                     self._pause_event.clear()
+
+    def reset_detection(self):
+        """重置检测状态机，清空当前步骤记录，回到等待开盖状态。"""
+        self._reset_event.set()
+        self._clear_current_cycle_steps()
+        self._publish({"type": "detection_reset"})
+
+    def _clear_current_cycle_steps(self):
+        """清空当前 cycle 的步骤明细。"""
+        with self._current_cycle_lock:
+            cycle_id = self._current_cycle_id
+        if cycle_id:
+            self.db.clear_cycle_steps_by_cycle_id(cycle_id)
 
     def get_progress(self) -> dict:
         """Get current playback progress (only for file-based sources)."""
@@ -436,7 +450,7 @@ class StreamWorker:
         if isinstance(self.video_source, RTSPVideoSource) and failure_count >= 50:
             if self.video_source.reconnect():
                 failure_count = 0
-        time.sleep(0.02)
+        time.sleep(0.033)
         return False, None, failure_count
 
     def _finish_cycle_video(
@@ -575,6 +589,13 @@ class StreamWorker:
                 rtsp_reader.start()
 
             while not self._stop_event.is_set():
+                if self._reset_event.is_set():
+                    self._reset_event.clear()
+                    self._set_current_cycle_id(None)
+                    state_machine.reset()
+                    cycle_store = StreamCyclePersistence(self.db, self.config)
+                    self._publish({"type": "detection_reset"})
+
                 if isinstance(self.video_source, RTSPVideoSource):
                     frame_snapshot = self._live_frame_buffer.snapshot()
                     if frame_snapshot is not None:
@@ -630,6 +651,17 @@ class StreamWorker:
                         if cycle_result is not None:
                             self._finish_cycle_video(cycle_store, video_recorder, cycle_result)
                             self._set_current_cycle_id(None)
+                        
+                        # 视频读取结束，更新状态为已完成
+                        self.db.update_stream_status(self.stream_id, "completed", last_error=None)
+                        self._publish({"type": "stream_completed"})
+                        
+                        # 等待停止信号（支持重新启动）
+                        while not self._stop_event.is_set():
+                            time.sleep(0.5)
+                            if self._pause_event.is_set():
+                                while not self._stop_event.is_set() and self._pause_event.is_set():
+                                    time.sleep(0.5)
                         break
 
                     push_latest_frame(frame_queue, frame)

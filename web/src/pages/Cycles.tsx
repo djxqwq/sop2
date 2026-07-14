@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Table, Typography, Tag, Select, Space, Card, Button, Popconfirm, message } from 'antd';
-import { DeleteOutlined, ClearOutlined } from '@ant-design/icons';
+import { DeleteOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { fetchCycles, fetchStreams } from '../api';
 import { cycleStatusColor, formatCycleStatus } from '../status';
@@ -26,7 +26,6 @@ export default function Cycles() {
   const [loading, setLoading] = useState(true);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [deleting, setDeleting] = useState(false);
-  const [clearingLogs, setClearingLogs] = useState(false);
 
   const streamMap = Object.fromEntries(streams.map((s) => [s.id, s.name]));
 
@@ -82,20 +81,6 @@ export default function Cycles() {
       message.error('删除失败');
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleClearLogs = async () => {
-    setClearingLogs(true);
-    try {
-      const { data } = await http.post('/cycles/clear-state-events', null, {
-        params: { stream_id: filterStreamId || undefined },
-      });
-      message.success(data.message);
-    } catch (error) {
-      message.error('清空日志失败');
-    } finally {
-      setClearingLogs(false);
     }
   };
 
@@ -171,20 +156,6 @@ export default function Cycles() {
             <Text type="secondary">共 {total} 条异常</Text>
           </Space>
           <Space>
-            <Popconfirm
-              title="确认清空日志"
-              description="确定要清空所有日志吗？此操作不可恢复。"
-              onConfirm={handleClearLogs}
-              okText="确定"
-              cancelText="取消"
-            >
-              <Button
-                icon={<ClearOutlined />}
-                loading={clearingLogs}
-              >
-                清空日志
-              </Button>
-            </Popconfirm>
             <Popconfirm
               title={`确认删除 ${selectedRowKeys.length} 条记录`}
               description="确定要删除选中的记录吗？此操作不可恢复。"

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Typography, Card, Alert, Space, Badge, Button, Row, Col, App } from 'antd';
+import { Typography, Card, Alert, Space, Badge, Button, Row, Col, App, Popconfirm } from 'antd';
 import {
   ReloadOutlined,
   ThunderboltOutlined,
   PauseCircleOutlined,
   HistoryOutlined,
   EyeOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 import { fetchStreams } from '../api';
 import type { Stream } from '../types';
@@ -65,6 +66,18 @@ export default function Streams() {
     }
   };
 
+  const handleDelete = async (stream: Stream) => {
+    try {
+      const { data } = await http.delete(`/streams/${stream.id}`);
+      if (data.success) {
+        messageApi.success('摄像头已删除');
+        loadStreams();
+      }
+    } catch (error: any) {
+      messageApi.error(error?.response?.data?.detail || '删除失败');
+    }
+  };
+
   const refreshFrame = (streamId: string) => {
     setFrameVersions((prev) => ({ ...prev, [streamId]: (prev[streamId] || 0) + 1 }));
   };
@@ -108,13 +121,9 @@ export default function Streams() {
                   />
                 }
                 styles={{ body: { padding: 0 } }}
-                onClick={() => {
-                  if (isRunning) {
-                    navigate(`/streams/${stream.id}/live`);
-                  }
-                }}
+                onClick={() => navigate(`/streams/${stream.id}/live`)}
                 style={{
-                  cursor: isRunning ? 'pointer' : 'default',
+                  cursor: 'pointer',
                   transition: 'all 0.3s',
                 }}
               >
@@ -163,43 +172,61 @@ export default function Streams() {
 
                 {/* 操作按钮 */}
                 <div style={{ padding: '8px 12px', display: 'flex', gap: 8, justifyContent: 'space-between' }} onClick={(e) => e.stopPropagation()}>
-                  {isRunning ? (
-                    <>
-                      <Button
-                        size="small"
-                        icon={<EyeOutlined />}
-                        onClick={() => navigate(`/streams/${stream.id}/live`)}
-                      >
-                        实时监控
-                      </Button>
-                      <Button
-                        size="small"
-                        icon={<PauseCircleOutlined />}
-                        onClick={() => handleStopDetect(stream)}
-                      >
-                        停止
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button
-                        type="primary"
-                        size="small"
-                        icon={<ThunderboltOutlined />}
-                        loading={startingIds.has(stream.id)}
-                        onClick={() => handleStartDetect(stream)}
-                      >
-                        开始检测
-                      </Button>
-                      <Button
-                        size="small"
-                        icon={<HistoryOutlined />}
-                        onClick={() => navigate(`/streams/${stream.id}`)}
-                      >
-                        历史
-                      </Button>
-                    </>
-                  )}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    {isRunning ? (
+                      <>
+                        <Button
+                          size="small"
+                          icon={<EyeOutlined />}
+                          onClick={() => navigate(`/streams/${stream.id}/live`)}
+                        >
+                          实时监控
+                        </Button>
+                        <Button
+                          size="small"
+                          icon={<PauseCircleOutlined />}
+                          onClick={() => handleStopDetect(stream)}
+                        >
+                          停止
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          type="primary"
+                          size="small"
+                          icon={<ThunderboltOutlined />}
+                          loading={startingIds.has(stream.id)}
+                          onClick={() => handleStartDetect(stream)}
+                        >
+                          开始检测
+                        </Button>
+                        <Button
+                          size="small"
+                          icon={<HistoryOutlined />}
+                          onClick={() => navigate(`/streams/${stream.id}`)}
+                        >
+                          历史
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                  <Popconfirm
+                    title="确定删除此摄像头？"
+                    description="删除后将同时清除关联的异常报告、步骤明细和日志记录"
+                    okText="确定"
+                    cancelText="取消"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => handleDelete(stream)}
+                  >
+                    <Button
+                      size="small"
+                      danger
+                      icon={<DeleteOutlined />}
+                    >
+                      删除
+                    </Button>
+                  </Popconfirm>
                 </div>
 
                 {/* 错误信息 */}

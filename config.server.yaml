@@ -9,8 +9,8 @@ recording:
   only_fail: true
 
 input:
-  type: rtsp
-  source: "rtsp://admin:ab123456@10.84.6.165:554/Streaming/Channels/101"
+  type: file
+  source: ""
 
 scenario:
   id: "flavor_sop"

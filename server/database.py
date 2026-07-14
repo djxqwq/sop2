@@ -165,7 +165,14 @@ class Database:
         if not hasattr(self._local, "conn") or self._local.conn is None:
             self._local.conn = self._connect()
         else:
-            self._local.conn.ping(reconnect=True)
+            try:
+                self._local.conn.ping(reconnect=True)
+            except Exception:
+                try:
+                    self._local.conn.close()
+                except Exception:
+                    pass
+                self._local.conn = self._connect()
             self._apply_session_settings(self._local.conn)
         return self._local.conn
 
@@ -183,21 +190,57 @@ class Database:
 
     def _execute(self, sql: str, params: Optional[List[Any] | tuple[Any, ...]] = None) -> int:
         conn = self._get_conn()
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            return int(cur.lastrowid or 0)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return int(cur.lastrowid or 0)
+        except pymysql.err.OperationalError:
+            if hasattr(self._local, "conn") and self._local.conn is not None:
+                try:
+                    self._local.conn.close()
+                except Exception:
+                    pass
+                self._local.conn = None
+            conn = self._get_conn()
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return int(cur.lastrowid or 0)
 
     def _fetchone(self, sql: str, params: Optional[List[Any] | tuple[Any, ...]] = None) -> Optional[Dict]:
         conn = self._get_conn()
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            return cur.fetchone()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return cur.fetchone()
+        except pymysql.err.OperationalError:
+            if hasattr(self._local, "conn") and self._local.conn is not None:
+                try:
+                    self._local.conn.close()
+                except Exception:
+                    pass
+                self._local.conn = None
+            conn = self._get_conn()
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return cur.fetchone()
 
     def _fetchall(self, sql: str, params: Optional[List[Any] | tuple[Any, ...]] = None) -> List[Dict]:
         conn = self._get_conn()
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            return list(cur.fetchall())
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return list(cur.fetchall())
+        except pymysql.err.OperationalError:
+            if hasattr(self._local, "conn") and self._local.conn is not None:
+                try:
+                    self._local.conn.close()
+                except Exception:
+                    pass
+                self._local.conn = None
+            conn = self._get_conn()
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return list(cur.fetchall())
 
     def _index_exists(self, index_name: str, table_name: str) -> bool:
         row = self._fetchone(
@@ -574,7 +617,17 @@ class Database:
         return self._fetchall("SELECT * FROM streams WHERE enabled=1 ORDER BY id")
 
     def delete_stream(self, stream_id: str):
-        """删除 stream 记录"""
+        """删除 stream 记录及关联数据"""
+        # 删除关联的步骤明细
+        self._execute(
+            "DELETE FROM cycle_steps WHERE cycle_id IN (SELECT id FROM cycles WHERE stream_id=%s)",
+            (stream_id,),
+        )
+        # 删除关联的状态事件
+        self._execute("DELETE FROM cycle_state_events WHERE stream_id=%s", (stream_id,))
+        # 删除关联的周期记录
+        self._execute("DELETE FROM cycles WHERE stream_id=%s", (stream_id,))
+        # 删除 stream 记录
         self._execute("DELETE FROM streams WHERE id=%s", (stream_id,))
 
     # ---- cycles ----
@@ -989,6 +1042,28 @@ class Database:
                 cur.execute("DELETE FROM cycle_state_events WHERE stream_id=%s", (stream_id,))
             else:
                 cur.execute("DELETE FROM cycle_state_events")
+            deleted = cur.rowcount
+        conn.commit()
+        return deleted
+
+    def clear_cycle_steps(self, stream_id: str) -> int:
+        """清空当前流的步骤明细"""
+        conn = self._get_conn()
+        with conn.cursor() as cur:
+            cur.execute(
+                """DELETE FROM cycle_steps
+                   WHERE cycle_id IN (SELECT id FROM cycles WHERE stream_id=%s)""",
+                (stream_id,),
+            )
+            deleted = cur.rowcount
+        conn.commit()
+        return deleted
+
+    def clear_cycle_steps_by_cycle_id(self, cycle_id: str) -> int:
+        """根据cycle_id清空步骤明细"""
+        conn = self._get_conn()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM cycle_steps WHERE cycle_id=%s", (cycle_id,))
             deleted = cur.rowcount
         conn.commit()
         return deleted

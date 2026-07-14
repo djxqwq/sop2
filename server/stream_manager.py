@@ -52,6 +52,7 @@ class StreamManager:
         )
 
     def start_stream(self, stream_id: str):
+        """启动单个流的检测线程。"""
         stream_def = self.db.get_stream(stream_id)
         if stream_def is None:
             raise ValueError(f"Stream not found: {stream_id}")
@@ -59,8 +60,15 @@ class StreamManager:
         if not stream_def["enabled"]:
             raise ValueError(f"Stream is disabled: {stream_id}")
 
-        if stream_id in self._workers and self._workers[stream_id].is_running():
-            return
+        # 如果已有 worker 且正在运行，直接返回
+        # 但如果状态是 completed（视频播放完成），需要重新启动
+        if stream_id in self._workers:
+            worker = self._workers[stream_id]
+            if worker.is_running() and stream_def.get("status") != "completed":
+                return
+            # 清理旧的 worker
+            worker.stop()
+            del self._workers[stream_id]
 
         stream_config = self._create_config(stream_def)
         get_scenario(stream_config.scenario_id)
@@ -153,3 +161,10 @@ class StreamManager:
         if worker is None:
             return None
         return worker.get_progress()
+
+    def reset_stream_detection(self, stream_id: str) -> bool:
+        worker = self._workers.get(stream_id)
+        if worker is None or not worker.is_running():
+            return False
+        worker.reset_detection()
+        return True

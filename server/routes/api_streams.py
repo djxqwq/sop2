@@ -3,6 +3,7 @@
 import asyncio
 import time
 from collections import deque
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -13,11 +14,12 @@ from core.config import DEFAULT_SCENARIO_ID
 from core.scenarios.registry import get_scenario, list_scenarios
 
 router = APIRouter(prefix="/api")
+project_root = Path(__file__).resolve().parents[2]
 
 MJPEG_BOUNDARY = "frame"
-DEFAULT_LIVE_STREAM_FPS = 25.0
-MAX_LIVE_STREAM_FPS = 30.0
-DEFAULT_LIVE_STREAM_DELAY_MS = 800
+DEFAULT_LIVE_STREAM_FPS = 15.0
+MAX_LIVE_STREAM_FPS = 25.0
+DEFAULT_LIVE_STREAM_DELAY_MS = 300
 
 
 class StreamUpdate(BaseModel):
@@ -198,40 +200,34 @@ async def stream_frame_stream(
     delay_sec = delay_ms / 1000.0
 
     async def generate():
-        frame_buffer: deque[tuple[float, bytes]] = deque()
         last_payload: Optional[bytes] = None
+        last_frame_time = 0.0
 
         while not await request.is_disconnected():
             frame = await asyncio.to_thread(stream_manager.get_latest_frame, stream_id)
             now = time.monotonic()
-            if frame is not None:
-                frame_buffer.append((now, frame))
 
-                min_keep_sec = max(delay_sec + 2.0, 2.0)
-                while len(frame_buffer) > 1 and frame_buffer[0][0] < now - min_keep_sec:
-                    frame_buffer.popleft()
-
-            target_time = now - delay_sec
-            while len(frame_buffer) > 1 and frame_buffer[1][0] <= target_time:
-                frame_buffer.popleft()
-
-            payload = None
-            if frame_buffer and (delay_sec == 0 or frame_buffer[0][0] <= target_time):
-                payload = frame_buffer[0][1]
-            elif last_payload is not None:
-                payload = last_payload
-
-            if payload is not None:
-                last_payload = payload
+            if frame is not None and frame != last_payload:
+                last_payload = frame
+                last_frame_time = now
                 yield (
                     f"--{MJPEG_BOUNDARY}\r\n"
                     "Content-Type: image/jpeg\r\n"
                     "Cache-Control: no-store\r\n"
-                    f"Content-Length: {len(payload)}\r\n"
+                    f"Content-Length: {len(frame)}\r\n"
                     "\r\n"
-                ).encode("ascii") + payload + b"\r\n"
+                ).encode("ascii") + frame + b"\r\n"
+            elif last_payload is not None and (now - last_frame_time >= frame_interval_sec):
+                yield (
+                    f"--{MJPEG_BOUNDARY}\r\n"
+                    "Content-Type: image/jpeg\r\n"
+                    "Cache-Control: no-store\r\n"
+                    f"Content-Length: {len(last_payload)}\r\n"
+                    "\r\n"
+                ).encode("ascii") + last_payload + b"\r\n"
+                last_frame_time = now
 
-            await asyncio.sleep(frame_interval_sec)
+            await asyncio.sleep(frame_interval_sec * 0.5)
 
     return StreamingResponse(
         generate(),
@@ -293,6 +289,61 @@ async def restart_stream(request: Request, stream_id: str):
         db.update_stream_status(stream_id, "error", last_error=str(exc))
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     return db.get_stream(stream_id)
+
+
+@router.delete("/streams/{stream_id}")
+async def delete_stream(request: Request, stream_id: str):
+    """删除摄像头记录及关联视频文件"""
+    db = request.app.state.db
+    stream = db.get_stream(stream_id)
+    if stream is None:
+        raise HTTPException(status_code=404, detail="Stream not found")
+
+    # 如果正在运行，先停止
+    stream_manager = _get_stream_manager(request)
+    if stream.get("status") == "running":
+        stream_manager.stop_stream(stream_id)
+
+    # 删除关联的视频文件
+    url = stream.get("url", "")
+    if url and not url.startswith("rtsp://") and not url.startswith("http"):
+        try:
+            video_path = Path(url)
+            if not video_path.is_absolute():
+                video_path = project_root / video_path
+            if video_path.exists() and video_path.is_file():
+                video_path.unlink()
+        except Exception:
+            pass
+
+    # 删除数据库记录
+    db.delete_stream(stream_id)
+    return {"success": True, "message": "摄像头已删除"}
+
+
+@router.post("/streams/{stream_id}/clear-steps")
+async def clear_stream_steps(request: Request, stream_id: str):
+    """清空当前流的步骤明细"""
+    db = request.app.state.db
+    db.clear_cycle_steps(stream_id)
+    return {"success": True, "message": "日志已清空"}
+
+
+@router.post("/streams/{stream_id}/reset-detection")
+async def reset_stream_detection(request: Request, stream_id: str):
+    """重置检测状态机，清空步骤记录，回到等待开盖状态"""
+    db = request.app.state.db
+    stream = db.get_stream(stream_id)
+    if stream is None:
+        raise HTTPException(status_code=404, detail="Stream not found")
+
+    stream_manager = _get_stream_manager(request)
+    success = stream_manager.reset_stream_detection(stream_id)
+
+    if success:
+        db.clear_cycle_steps(stream_id)
+        return {"success": True, "message": "检测已重置，状态机已回到开盖状态"}
+    return {"success": False, "message": "检测未运行或重置失败"}
 
 
 @router.post("/streams/{stream_id}/pause")

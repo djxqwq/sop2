@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { Layout, Menu } from 'antd';
 import {
@@ -26,6 +27,7 @@ const menuItems = [
 function App() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
 
   const selectedKey = menuItems.find(
     (item) => location.pathname === item.key || location.pathname.startsWith(item.key + '/')
@@ -33,7 +35,15 @@ function App() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider width={200} breakpoint="lg" collapsedWidth={60} theme="light">
+      <Sider
+        collapsible
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        width={200}
+        breakpoint="lg"
+        collapsedWidth={60}
+        theme="light"
+      >
         <div
           style={{
             height: 52,
@@ -41,14 +51,14 @@ function App() {
             alignItems: 'center',
             justifyContent: 'center',
             fontWeight: 700,
-            fontSize: 15,
+            fontSize: collapsed ? 12 : 15,
             color: '#0f5fd7',
             borderBottom: '1px solid #d6e4f0',
             whiteSpace: 'nowrap',
             overflow: 'hidden',
           }}
         >
-          SOP 检测系统
+          {collapsed ? 'SOP' : 'SOP 检测系统'}
         </div>
         <Menu
           theme="light"
